@@ -631,7 +631,11 @@ def op_sha256(stack):
 
 
 def op_hash160(stack):
-    raise NotImplementedError
+    if len(stack) < 1:
+        return False
+    element = stack.pop()
+    stack.append(hash160(element))
+    return True
 
 
 def op_hash256(stack):
@@ -643,7 +647,22 @@ def op_hash256(stack):
 
 
 def op_checksig(stack, z):
-    raise NotImplementedError
+    if len(stack) < 2:
+        return False
+    sec_pubkey = stack.pop()
+    der_sig = stack.pop()
+    from ecc import S256Point, Signature
+    try:
+        point = S256Point.parse(sec_pubkey)
+        sig = Signature.parse(der_sig[:-1])
+    except (ValueError, SyntaxError):
+        stack.append(encode_num(0))
+        return True
+    if point.verify(z, sig):
+        stack.append(encode_num(1))
+    else:
+        stack.append(encode_num(0))
+    return True
 
 
 def op_checksigverify(stack, z):
@@ -651,7 +670,40 @@ def op_checksigverify(stack, z):
 
 
 def op_checkmultisig(stack, z):
-    raise NotImplementedError
+    if len(stack) < 1:
+        return False
+    n = decode_num(stack.pop())
+    if len(stack) < n + 1:
+        return False
+    sec_pubkeys = [stack.pop() for _ in range(n)]
+    m = decode_num(stack.pop())
+    if len(stack) < m + 1:
+        return False
+    der_sigs = [stack.pop() for _ in range(m)]
+    stack.pop()
+    from ecc import S256Point, Signature
+    try:
+        pubkeys = [S256Point.parse(pubkey) for pubkey in reversed(sec_pubkeys)]
+        sigs = [Signature.parse(sig[:-1]) for sig in reversed(der_sigs)]
+    except (ValueError, SyntaxError):
+        stack.append(encode_num(0))
+        return True
+    success = True
+    pubkey_index = 0
+    for sig in sigs:
+        while pubkey_index < len(pubkeys):
+            if pubkeys[pubkey_index].verify(z, sig):
+                pubkey_index += 1
+                break
+            pubkey_index += 1
+        else:
+            success = False
+            break
+    if success:
+        stack.append(encode_num(1))
+    else:
+        stack.append(encode_num(0))
+    return True
 
 
 def op_checkmultisigverify(stack, z):
